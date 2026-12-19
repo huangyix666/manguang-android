@@ -55,7 +55,7 @@ public final class MainActivity extends Activity {
                                 android.widget.Toast.LENGTH_SHORT).show();
                     } else {
                         if (player != null) player.destroy();
-                        if (!verify) web.evaluateJavascript("window.showClip('" + key + "')", null);
+                        web.setVisibility(android.view.View.INVISIBLE);
                         player = new Player(MainActivity.this, root, web, key, target, MainActivity.this::closePlayer, verify);
                     }
                 }
@@ -66,9 +66,7 @@ public final class MainActivity extends Activity {
                 String path = url.getPath();
                 if (url.toString().startsWith(ORIGIN + "/") && path != null && !path.contains("..")) {
                     if (path.startsWith("/api/")) {
-                        WebResourceResponse response = Online.response(url,(key,sources)->runOnUiThread(()->{
-                            if(player!=null)player.onSources(key,sources);
-                        }));
+                        WebResourceResponse response = Online.response(url);
                         if (response != null) return response;
                         return new WebResourceResponse("text/plain", "UTF-8", 502, "Unavailable", null, null);
                     }
@@ -106,7 +104,7 @@ public final class MainActivity extends Activity {
         Player previous = player;
         player = null;
         previous.destroy();
-        web.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));
+        web.setVisibility(android.view.View.VISIBLE);
         web.evaluateJavascript(previous.verifying()?"window.afterVerification()":"window.hideClip()",null);
         web.requestFocus();
     }

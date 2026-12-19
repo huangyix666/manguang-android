@@ -33,8 +33,6 @@ async function videoShelf(token,query,grid,tail){
  scrollTo(0,view.y)
 }
 window.afterVerification=()=>{
- clipOpen=false
- ++clipSequence
  if(view.tab===3){render();return}
  view.retryVideo=true
  render()
@@ -187,63 +185,15 @@ function videoScreen(token){
  }else nextPage()
 }
 
-let clipSequence=0,clipOpen=false
-window.showClip=async key=>{
- const seq=++clipSequence
- if(!clipOpen)view.y=scrollY
- clipOpen=true
- ++version
- nav.hidden=true
- const fallback=[...main.querySelectorAll('.clip')].find(a=>a.getAttribute('href')==='/play/'+key)?.textContent||''
- const current=clipCache.get(key)
- main.innerHTML='<div class="clipHeading"><h2 id="clipTitle"></h2><button class="action glass" id="starVideo"></button></div><div class="row"><span class="muted" style="flex:1">长按画面 2 倍速，松开恢复</span><a class="verifyLink" href="/verify/'+encodeURIComponent(key)+'">检查原站</a></div><section id="related"></section>'
- const star=main.querySelector('#starVideo')
- if(current){
-  const update=()=>{
-   const active=!!savedVideos[videoId(current)]
-   star.innerHTML=icon('save')+(active?'已收藏':'收藏')
-   star.classList.toggle('marked',active)
-   star.setAttribute('aria-pressed',String(active))
-  }
-  star.onclick=()=>{toggleVideo(current);update()}
-  update()
- }else star.hidden=true
- const title=main.querySelector('#clipTitle'),box=main.querySelector('#related')
- title.textContent=current?.name||fallback
- scrollTo(0,0)
- try{
-  const data=await api('video-detail',{id:key})
-  if(seq!==clipSequence)return
-  if(data.error){
-   if(/VERIFY|HTTP_403/.test(data.error)){
-    box.textContent='原站未返回视频详情，暂时无法获取播放地址和推荐。请检查原站。'
-    return
-   }
-   throw Error()
-  }
-  title.textContent=data.title||current?.name||fallback
-  if(data.related?.length){
-   box.innerHTML='<h2>相关推荐</h2><div class="clips wide"></div><button class="action glass more">更多推荐</button>'
-   const grid=box.querySelector('.clips'),more=box.querySelector('button')
-   let shown=0
-   const append=()=>{
-    const batch=data.related.slice(shown,shown+6)
-    grid.insertAdjacentHTML('beforeend',batch.map(videoCard).join(''))
-    shown+=batch.length
-    more.hidden=shown>=data.related.length
-   }
-   more.onclick=append
-   append()
-   box.addEventListener('error',e=>{if(e.target.tagName==='IMG')e.target.remove()},true)
-  }
- }catch{
-  if(seq!==clipSequence)return
-  box.innerHTML='<button class="action glass more">重新加载推荐</button>'
-  box.firstChild.onclick=()=>window.showClip(key)
- }
+window.playerFavorite=(key,change)=>{
+ const item=clipCache.get(key)
+ if(!item)return null
+ if(change)toggleVideo(item)
+ return !!savedVideos[videoId(item)]
 }
 window.hideClip=()=>{
- clipOpen=false
- ++clipSequence
- render()
+ if(view.tab===3){
+  view.y=scrollY
+  render()
+ }
 }

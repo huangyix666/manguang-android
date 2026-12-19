@@ -6,6 +6,7 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
+import android.view.MotionEvent;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -21,15 +22,16 @@ import android.widget.TextView;
 final class Player {
     private final Activity activity;
     private final FrameLayout root;
-    private final LinearLayout panel;
+    private final FrameLayout panel, body;
+    private final LinearLayout bar;
     private final WebView site;
     private final TextView title;
     private final Button retry;
     private final String entry, key;
-    private final Button switchSource;
-    private boolean waiting;
-    private String mp4, hls;
-    private int mode; // 0 original, 1 MP4, 2 HLS
+    private final Button favorite;
+    private final WebView library;
+    private int portraitUi;
+    private final Runnable hideBar=this::hideWideBar;
 
     private HoldSpeed fullscreen;
     private final HoldSpeed inline;
@@ -41,7 +43,6 @@ final class Player {
     private int previousUi;
     private boolean destroyed, failed;
     private int generation;
-    private final View.OnLayoutChangeListener layout;
     private final String filter;
     private static String filterCode(Activity context) {
         try(java.io.BufferedReader in=new java.io.BufferedReader(new java.io.InputStreamReader(context.getAssets().open("focus.js"),"UTF-8"))){
@@ -67,14 +68,30 @@ final class Player {
         this.root = root;
         this.entry = entry;
         this.key = key;
+        this.library=library;
         this.verify=verify;
         previousOrientation=activity.getRequestedOrientation();
         filter=verify?"":filterCode(activity);
 
-        panel = new LinearLayout(activity);
-        panel.setOrientation(LinearLayout.VERTICAL);
+        panel = new FrameLayout(activity){
+            @Override public boolean dispatchTouchEvent(MotionEvent event){
+                if(wide && !destroyed){
+                    int action=event.getActionMasked();
+                    if(action==MotionEvent.ACTION_DOWN){
+                        // Dispatch before revealing the toolbar so a tap cannot hit a hidden button.
+                        boolean handled=super.dispatchTouchEvent(event);
+                        showWideBar();
+                        if(!handled)scheduleHide();
+                        return handled;
+                    }
+                    if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL)scheduleHide();
+                }
+                return super.dispatchTouchEvent(event);
+            }
+        };
         panel.setBackgroundColor(0xff101116);
-        LinearLayout bar = new LinearLayout(activity);
+        bar = new LinearLayout(activity);
+        bar.setBackgroundColor(0xe6101116);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.addView(button(verify?"返回重试":"‹ 返回", ()->{if(!exitFullscreen())close.run();}));
         title = new TextView(activity);
@@ -86,34 +103,24 @@ final class Player {
         bar.addView(title, new LinearLayout.LayoutParams(0,-2,1));
         rotate=button("横屏",()->setWide(!wide));
         if(!verify)bar.addView(rotate);
-        switchSource=button("备用",this::nextSource);
-        if(!verify)bar.addView(switchSource);
+        favorite=button("收藏",()->updateFavorite(true));
+        if(!verify){
+            bar.addView(favorite);
+            updateFavorite(false);
+        }
         bar.addView(button("刷新", this::reload));
-        panel.addView(bar,-1,-2);
         site = new WebView(activity);
         inline=verify?null:new HoldSpeed(site);
-        FrameLayout body=verify?new FrameLayout(activity):inline;
-        panel.addView(body,new LinearLayout.LayoutParams(-1,0,1));
-        site.setOnTouchListener((v,event)->v.getAlpha()==0);
+        body=verify?new FrameLayout(activity):inline;
+        panel.addView(body,-1,-1);
+        panel.addView(bar,-1,-2);
+        bar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->positionBody());
         site.setBackgroundColor(0xff101116);
         body.addView(site,-1,-1);
         retry = button("页面加载失败，点此重试",this::reload);
         retry.setVisibility(View.GONE);
         body.addView(retry,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
-        site.setAlpha(verify?1:0);
-        root.addView(panel,-1,1);
-        layout=(v,l,t,r,b,ol,ot,or,ob)->{
-            int width=r-l-root.getPaddingLeft()-root.getPaddingRight();
-            int height=b-t-root.getPaddingTop()-root.getPaddingBottom();
-            int size=(verify||wide)?Math.max(1,height):Math.max(1,Math.min(height*2/3,width*9/16+(int)(48*activity.getResources().getDisplayMetrics().density)));
-            if(panel.getLayoutParams().height==size)return;
-            panel.setLayoutParams(new FrameLayout.LayoutParams(-1,size));
-            FrameLayout.LayoutParams below=new FrameLayout.LayoutParams(-1,-1);
-            below.topMargin=Math.min(size,Math.max(0,height-1));
-            library.setLayoutParams(below);
-        };
-        root.addOnLayoutChangeListener(layout);
-        layout.onLayoutChange(root,0,0,root.getWidth(),root.getHeight(),0,0,0,0);
+        root.addView(panel,-1,-1);
 
         WebSettings settings = site.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -138,7 +145,6 @@ final class Player {
 
             @Override public void onPageStarted(WebView view, String url, Bitmap icon) {
                 if (destroyed) return;
-                site.setAlpha(verify?1:0);
                 stopHold();
                 generation++;
                 if (!permitted(Uri.parse(url))) {
@@ -152,10 +158,10 @@ final class Player {
             @Override public void onPageFinished(WebView view, String url) {
                 if(destroyed||failed||!permitted(Uri.parse(url)))return;
                 if(verify)checkVerification(generation);
-                else if(mode!=0){
-                    site.setAlpha(1);
-                    title.setText(mode==1?"MP4":"HLS");
-                }else reveal(generation,0);
+                else {
+                    title.setText("视频");
+                    if(wide){focusVideo(generation,0);scheduleHide();}
+                }
             }
 
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
@@ -163,11 +169,6 @@ final class Player {
             }
 
             @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
-                if(!verify && request.isForMainFrame() && (response.getStatusCode()==401 || response.getStatusCode()==403)){
-                    showError();
-                    retry.setText("站点拒绝访问，请点下方「检查原站」");
-                    return;
-                }
                 if (request.isForMainFrame() && (response.getStatusCode() >= 500 || response.getStatusCode() == 404)) showError();
             }
         });
@@ -191,14 +192,16 @@ final class Player {
 
             @Override public void onHideCustomView() { if(fullscreen!=null)exitFullscreen(); }
         });
-        if(verify)site.loadUrl(entry);
-        else {
-            waiting=true;
-            title.setText("解析中…");
-            site.postDelayed(()->{
-                if(!destroyed && waiting)openSource(0);
-            },15000);
-        }
+        site.loadUrl(entry);
+    }
+
+    private void updateFavorite(boolean change){
+        favorite.setEnabled(false);
+        library.evaluateJavascript("window.playerFavorite('"+key+"',"+change+")",value->{
+            if(destroyed)return;
+            favorite.setText("true".equals(value)?"已收藏":"收藏");
+            favorite.setEnabled("true".equals(value)||"false".equals(value));
+        });
     }
 
     private void checkVerification(int id){
@@ -207,48 +210,6 @@ final class Player {
             if(destroyed || failed || generation!=id)return;
             title.setText("true".equals(result)?"等待原站验证":"检查原站");
         });
-    }
-
-    void onSources(String id, org.json.JSONObject sources){
-        if(destroyed || !waiting || !key.equals(id))return;
-        if(sources!=null){
-            mp4=sources.optString("mp4","");
-            hls=sources.optString("hls","");
-        }
-        openSource(has(hls)?2:has(mp4)?1:0);
-    }
-
-    private boolean has(String s){return s!=null&&!s.isEmpty();}
-
-    private void nextSource(){
-        if(mode==0 && has(hls))openSource(2);
-        else if(mode!=1 && has(mp4))openSource(1);
-        else openSource(0);
-    }
-
-    private void openSource(int selected){
-        if(destroyed)return;
-        waiting=false;
-        stopHold();
-        generation++;
-        mode=selected;
-        failed=false;
-        retry.setVisibility(View.GONE);
-        site.setVisibility(View.VISIBLE);
-        site.setAlpha(0);
-        switchSource.setText(mode==2&&has(mp4)?"MP4":mode!=0?"原站":has(hls)?"HLS":has(mp4)?"MP4":"重试");
-        if(mode==0){
-            site.loadUrl(entry);
-            return;
-        }
-        String base=Video.resolve(key);
-        if(!VideoSite.trusted(base))base=entry;
-        String src=android.text.TextUtils.htmlEncode(mode==1?mp4:hls);
-        String html="<!doctype html><meta name='viewport' content='width=device-width'>"+
-            "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; media-src https:; style-src 'unsafe-inline'\">"+
-            "<body style='margin:0;background:black'><video controls playsinline data-mg-ready='1' "+
-            "style='width:100vw;height:100vh' preload='metadata' src=\""+src+"\"></video></body>";
-        site.loadDataWithBaseURL(base,html,"text/html","UTF-8",null);
     }
 
     boolean verifying(){return verify;}
@@ -263,23 +224,53 @@ final class Player {
         wide=enabled;
         rotate.setText(wide?"退出横屏":"横屏");
         activity.setRequestedOrientation(wide?ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:previousOrientation);
-        if(!destroyed)layout.onLayoutChange(root,0,0,root.getWidth(),root.getHeight(),0,0,0,0);
+        View decor=activity.getWindow().getDecorView();
+        positionBody();
+        showWideBar();
+        if(enabled){
+            portraitUi=decor.getSystemUiVisibility();
+            focusVideo(generation,0);
+            scheduleHide();
+        }else{
+            decor.setSystemUiVisibility(portraitUi);
+            if(!destroyed)site.evaluateJavascript("window.__mgExitWide && window.__mgExitWide()",null);
+        }
     }
 
-    private void reveal(int id,int attempt){
-        if(destroyed || failed || id!=generation)return;
+    private void positionBody(){
+        FrameLayout.LayoutParams params=(FrameLayout.LayoutParams)body.getLayoutParams();
+        int top=wide?0:bar.getHeight();
+        if(params.topMargin!=top){
+            params.topMargin=top;
+            body.setLayoutParams(params);
+        }
+    }
+
+    private void focusVideo(int id,int attempt){
+        if(!wide || destroyed || failed || generation!=id)return;
         site.evaluateJavascript(filter,result->{
-            if(destroyed || failed || id!=generation)return;
-            if("true".equals(result)){
-                site.setAlpha(1);
-                title.setText("长按 2×");
-            }else if(attempt<18){
-                site.postDelayed(()->reveal(id,attempt+1),400);
-            }else{
-                showError();
-                retry.setText("未检测到播放器，可能需要验证 · 重试");
-            }
+            if(wide && !destroyed && !"true".equals(result) && attempt<15)
+                site.postDelayed(()->focusVideo(id,attempt+1),400);
         });
+    }
+
+    private void showWideBar(){
+        bar.removeCallbacks(hideBar);
+        bar.animate().cancel();
+        bar.setAlpha(1);
+        bar.setVisibility(View.VISIBLE);
+    }
+
+    private void scheduleHide(){
+        bar.removeCallbacks(hideBar);
+        if(wide && !destroyed && fullscreen==null)bar.postDelayed(hideBar,3000);
+    }
+
+    private void hideWideBar(){
+        if(!wide || destroyed || fullscreen!=null || failed)return;
+        activity.getWindow().getDecorView().setSystemUiVisibility(portraitUi | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        bar.animate().alpha(0).setDuration(200).withEndAction(()->bar.setVisibility(View.INVISIBLE)).start();
     }
 
     private Button button(String label, Runnable action) {
@@ -297,19 +288,19 @@ final class Player {
 
     private void reload() {
         if (destroyed) return;
-        if(!verify){openSource(mode);return;}
         stopHold();
         retry.setVisibility(View.GONE);
-        site.setAlpha(verify?1:0);
         site.setVisibility(View.VISIBLE);
         if (failed || site.getUrl() == null) site.loadUrl(entry);
         else site.reload();
         failed = false;
+        scheduleHide();
     }
 
     private void showError() {
         if (destroyed) return;
         failed = true;
+        showWideBar();
         retry.setText("页面加载失败，点此重试");
         exitFullscreen();
         title.setText("加载失败");
@@ -331,16 +322,18 @@ final class Player {
         callback = null;
         activity.getWindow().getDecorView().setSystemUiVisibility(previousUi);
         done.onCustomViewHidden();
+        if(wide){showWideBar();scheduleHide();}
         return true;
     }
 
     void pause() {
         stopHold();
+        bar.removeCallbacks(hideBar);
         if(!verify)site.evaluateJavascript("document.querySelectorAll('video,audio').forEach(m=>m.pause())", null);
         site.onPause();
     }
 
-    void resume() { site.onResume(); }
+    void resume() { site.onResume(); scheduleHide(); }
 
     void destroy() {
         stopHold();
@@ -349,9 +342,9 @@ final class Player {
             android.webkit.CookieManager.getInstance().flush();
         }
         destroyed = true;
-        setWide(false);
-        root.removeOnLayoutChangeListener(layout);
         exitFullscreen();
+        setWide(false);
+        bar.removeCallbacks(hideBar);
         site.stopLoading();
         site.onPause();
         site.setWebChromeClient(null);

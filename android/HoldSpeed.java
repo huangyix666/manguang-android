@@ -43,7 +43,7 @@ final class HoldSpeed extends FrameLayout {
         MotionEvent cancel=MotionEvent.obtain(now,now,MotionEvent.ACTION_CANCEL,x,y,0);
         super.dispatchTouchEvent(cancel);
         cancel.recycle();
-        site.evaluateJavascript("(()=>{const v=document.querySelector('video[data-mg-ready]');"+
+        site.evaluateJavascript("(()=>{const v=document.querySelector('video#vplayer_html5_api,video#vplayer,#vplayer video,video[data-mg-ready]');"+
                 "if(!v||v.paused||v.ended)return false;"+
                 "const rate=v.playbackRate;window.__mgRestoreRate=()=>{v.playbackRate=rate};"+
                 "v.playbackRate=2;return true})()",result->{

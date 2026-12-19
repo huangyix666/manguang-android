@@ -4,7 +4,12 @@
  // Do not expose the surrounding page while the site presents an access prompt.
  if([...document.querySelectorAll('[role="dialog"],.modal.show,.modal.in')].some(el=>
    el.getBoundingClientRect().height>0&&/登录|登入|驗證|验证|年齡|年龄|18歲|18岁/i.test(el.textContent)))return false
- const fit=(el,name,value)=>el.style.setProperty(name,value,'important')
+ if(window.__mgExitWide)return true
+ const originals=new Map(),controls=v.controls,inline=v.hasAttribute('playsinline')
+ const fit=(el,name,value)=>{
+  if(!originals.has(el))originals.set(el,el.getAttribute('style'))
+  el.style.setProperty(name,value,'important')
+ }
  const apply=()=>{
   for(let node=v;node&&node!==document.documentElement;node=node.parentElement){
    for(const sibling of node.parentElement.children){
@@ -26,10 +31,17 @@
   v.setAttribute('playsinline','')
  }
  apply()
- if(!v.dataset.mgReady){
-  v.dataset.mgReady='1'
-  const observer=new MutationObserver(()=>{if(v.isConnected)apply()})
-  observer.observe(document.body,{childList:true,subtree:true})
+ const observer=new MutationObserver(()=>{if(v.isConnected)apply()})
+ observer.observe(document.body,{childList:true,subtree:true})
+ window.__mgExitWide=()=>{
+  observer.disconnect()
+  for(const [el,style] of originals){
+   if(style===null)el.removeAttribute('style')
+   else el.setAttribute('style',style)
+  }
+  v.controls=controls
+  if(!inline)v.removeAttribute('playsinline')
+  delete window.__mgExitWide
  }
  return true
 })()
