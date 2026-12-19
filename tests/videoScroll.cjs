@@ -43,7 +43,7 @@ async function check(){
  await new Promise(resolve=>setImmediate(resolve))
  assert.deepEqual(ctx.pages,[1])
  assert.equal(view.items.length,1)
- assert.equal(typeof tail.firstChild.onclick,'function','manual fallback remains available')
+ assert.equal(tail.innerHTML.includes('加载更多'),false,'manual load-more button is removed')
  assert.equal(observers.length,1)
  assert.equal(observers[0].options.rootMargin,'320px 0px')
  observers[0].trigger()
@@ -54,6 +54,6 @@ async function check(){
  assert.equal(view.page,2)
  assert.equal(view.more,false)
  assert.equal(tail.innerHTML,'')
- console.log('Video list auto-loads one next page near the bottom and keeps the manual fallback')
+ console.log('Video list auto-loads one next page near the bottom without a manual load-more button')
 }
 check().catch(error=>{console.error(error);process.exitCode=1})

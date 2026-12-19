@@ -137,9 +137,8 @@ function videoScreen(token){
  if(favorites){shelf();return}
  function showMore(){
   if(loadObserver)loadObserver.disconnect()
-  tail.innerHTML=v.more?'<button class="more glass action">加载更多</button>':''
+  tail.innerHTML=v.more?'<span class="videoSentinel" aria-hidden="true"></span>':''
   if(!v.more)return
-  tail.firstChild.onclick=()=>nextPage()
   if(typeof IntersectionObserver==='function'){
    loadObserver=new IntersectionObserver(entries=>{
     if(entries.some(entry=>entry.isIntersecting)&&!loading){
