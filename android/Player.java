@@ -25,7 +25,11 @@ final class Player {
     private final WebView site;
     private final TextView title;
     private final Button retry;
-    private final String entry;
+    private final String entry, key;
+    private final Button switchSource;
+    private boolean waiting;
+    private String mp4, hls;
+    private int mode; // 0 original, 1 MP4, 2 HLS
 
     private HoldSpeed fullscreen;
     private final HoldSpeed inline;
@@ -58,10 +62,11 @@ final class Player {
         return VideoSite.trusted(url.toString());
     }
 
-    Player(Activity activity, FrameLayout root, WebView library, String entry, Runnable close, boolean verify) {
+    Player(Activity activity, FrameLayout root, WebView library, String key, String entry, Runnable close, boolean verify) {
         this.activity = activity;
         this.root = root;
         this.entry = entry;
+        this.key = key;
         this.verify=verify;
         previousOrientation=activity.getRequestedOrientation();
         filter=verify?"":filterCode(activity);
@@ -71,15 +76,18 @@ final class Player {
         panel.setBackgroundColor(0xff101116);
         LinearLayout bar = new LinearLayout(activity);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.addView(button(verify?"完成验证":"‹ 返回", ()->{if(!exitFullscreen())close.run();}));
+        bar.addView(button(verify?"返回重试":"‹ 返回", ()->{if(!exitFullscreen())close.run();}));
         title = new TextView(activity);
         title.setTextColor(0xffefeff3);
         title.setGravity(Gravity.CENTER);
         title.setTextSize(15);
+        title.setSingleLine(true);
         title.setText("正在打开…");
         bar.addView(title, new LinearLayout.LayoutParams(0,-2,1));
         rotate=button("横屏",()->setWide(!wide));
         if(!verify)bar.addView(rotate);
+        switchSource=button("备用",this::nextSource);
+        if(!verify)bar.addView(switchSource);
         bar.addView(button("刷新", this::reload));
         panel.addView(bar,-1,-2);
         site = new WebView(activity);
@@ -143,8 +151,11 @@ final class Player {
 
             @Override public void onPageFinished(WebView view, String url) {
                 if(destroyed||failed||!permitted(Uri.parse(url)))return;
-                if(verify)title.setText("原站验证");
-                else reveal(generation,0);
+                if(verify)checkVerification(generation);
+                else if(mode!=0){
+                    site.setAlpha(1);
+                    title.setText(mode==1?"MP4":"HLS");
+                }else reveal(generation,0);
             }
 
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
@@ -180,7 +191,64 @@ final class Player {
 
             @Override public void onHideCustomView() { if(fullscreen!=null)exitFullscreen(); }
         });
-        site.loadUrl(entry);
+        if(verify)site.loadUrl(entry);
+        else {
+            waiting=true;
+            title.setText("解析中…");
+            site.postDelayed(()->{
+                if(!destroyed && waiting)openSource(0);
+            },15000);
+        }
+    }
+
+    private void checkVerification(int id){
+        site.evaluateJavascript("Boolean(document.querySelector('#challenge-form,#challenge-running,#cf-challenge-running,iframe[src*=\"challenges.cloudflare.com\"]')||"+
+                "/正在进行安全验证|正在進行安全驗證|just a moment|checking your browser/i.test(document.title+' '+(document.body?.innerText||'').slice(0,300)))",result->{
+            if(destroyed || failed || generation!=id)return;
+            title.setText("true".equals(result)?"等待原站验证":"检查原站");
+        });
+    }
+
+    void onSources(String id, org.json.JSONObject sources){
+        if(destroyed || !waiting || !key.equals(id))return;
+        if(sources!=null){
+            mp4=sources.optString("mp4","");
+            hls=sources.optString("hls","");
+        }
+        openSource(has(hls)?2:has(mp4)?1:0);
+    }
+
+    private boolean has(String s){return s!=null&&!s.isEmpty();}
+
+    private void nextSource(){
+        if(mode==0 && has(hls))openSource(2);
+        else if(mode!=1 && has(mp4))openSource(1);
+        else openSource(0);
+    }
+
+    private void openSource(int selected){
+        if(destroyed)return;
+        waiting=false;
+        stopHold();
+        generation++;
+        mode=selected;
+        failed=false;
+        retry.setVisibility(View.GONE);
+        site.setVisibility(View.VISIBLE);
+        site.setAlpha(0);
+        switchSource.setText(mode==2&&has(mp4)?"MP4":mode!=0?"原站":has(hls)?"HLS":has(mp4)?"MP4":"重试");
+        if(mode==0){
+            site.loadUrl(entry);
+            return;
+        }
+        String base=Video.resolve(key);
+        if(!VideoSite.trusted(base))base=entry;
+        String src=android.text.TextUtils.htmlEncode(mode==1?mp4:hls);
+        String html="<!doctype html><meta name='viewport' content='width=device-width'>"+
+            "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; media-src https:; style-src 'unsafe-inline'\">"+
+            "<body style='margin:0;background:black'><video controls playsinline data-mg-ready='1' "+
+            "style='width:100vw;height:100vh' preload='metadata' src=\""+src+"\"></video></body>";
+        site.loadDataWithBaseURL(base,html,"text/html","UTF-8",null);
     }
 
     boolean verifying(){return verify;}
@@ -219,6 +287,8 @@ final class Player {
         button.setBackgroundResource(android.R.drawable.list_selector_background);
         button.setTextColor(0xffff785f);
         button.setMinWidth(0);
+        int padding=(int)(9*activity.getResources().getDisplayMetrics().density);
+        button.setPadding(padding,0,padding,0);
         button.setMinimumWidth(0);
         button.setText(label);
         button.setOnClickListener(v -> action.run());
@@ -227,6 +297,7 @@ final class Player {
 
     private void reload() {
         if (destroyed) return;
+        if(!verify){openSource(mode);return;}
         stopHold();
         retry.setVisibility(View.GONE);
         site.setAlpha(verify?1:0);

@@ -177,6 +177,12 @@ document.addEventListener('click',e=>{
  if(d.id)return move({...state(5),id:d.id})
  if(d.tag)return move({...state(4),q:d.tag},view.tab!==4)
  if(d.read!=null)return read(+d.read)
+ if(view.tab===6&&d.do==='refresh'&&view.filter!==3){
+  view.retryMore=false
+  view.retryVideo=true
+  render()
+  return
+ }
  if(d.filter!=null||d.order!=null||d.do==='refresh'){
   Object.assign(view,{items:[],page:0,y:0,data:null,order:+(d.order??view.order),filter:+(d.filter??view.filter)})
   return render()

@@ -79,7 +79,7 @@ final class Video {
         return new JSONObject().put("key",key).put("id",id).put("type",type).put("name",name)
             .put("poster",!poster.isEmpty()).put("posterUrl",poster).put("path",path);
     }
-    static byte[] detail(String key)throws Exception{
+    static JSONObject detail(String key)throws Exception{
         String[] item=entries.get(key);
         if(item==null)throw new IOException("EXPIRED");
         Page page=download(item[0],false,0);
@@ -87,9 +87,11 @@ final class Video {
         if(!page.url.getPath().startsWith(PREFIX[type]))throw new IOException("ROUTE");
         String origin="https://"+page.url.getAuthority();
         Document doc=Jsoup.parse(new String(page.bytes,UTF_8),page.url.toExternalForm());
+        if(doc.selectFirst("#challenge-form, #challenge-running, #cf-challenge-running")!=null)
+            throw new IOException("VERIFY");
         JSONObject result=VideoDetail.parse(doc,type,origin);
         entries.put(key,new String[]{page.url.toExternalForm(),item[1],item[2],item[3],item[4]});
-        return result.toString().getBytes(UTF_8);
+        return result;
     }
     private static final class Page{
         final URL url;

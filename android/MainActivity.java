@@ -56,7 +56,7 @@ public final class MainActivity extends Activity {
                     } else {
                         if (player != null) player.destroy();
                         if (!verify) web.evaluateJavascript("window.showClip('" + key + "')", null);
-                        player = new Player(MainActivity.this, root, web, target, MainActivity.this::closePlayer, verify);
+                        player = new Player(MainActivity.this, root, web, key, target, MainActivity.this::closePlayer, verify);
                     }
                 }
                 return !url.equals(ORIGIN + "/index.html");
@@ -66,7 +66,9 @@ public final class MainActivity extends Activity {
                 String path = url.getPath();
                 if (url.toString().startsWith(ORIGIN + "/") && path != null && !path.contains("..")) {
                     if (path.startsWith("/api/")) {
-                        WebResourceResponse response = Online.response(url);
+                        WebResourceResponse response = Online.response(url,(key,sources)->runOnUiThread(()->{
+                            if(player!=null)player.onSources(key,sources);
+                        }));
                         if (response != null) return response;
                         return new WebResourceResponse("text/plain", "UTF-8", 502, "Unavailable", null, null);
                     }

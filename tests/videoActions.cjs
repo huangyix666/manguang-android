@@ -26,3 +26,25 @@ vm.runInNewContext(scripts[1],ctx)
 assert.equal(video.playbackRate,1.25)
 console.log('Favorite persistence, error labels and speed scripts passed')
 
+
+async function retryCheck(){
+ const ctx=launch()
+ const node={classList:{toggle(){}},addEventListener(){},querySelector(){return node},querySelectorAll(){return []},insertAdjacentHTML(){}}
+ const view={filter:0,items:[item],page:3}
+ let result={error:'1:VERIFY'}
+ Object.assign(ctx,{view,version:1,main:node,render:()=>ctx.videoScreen(1),api:async(route,args)=>{
+  assert.equal(args.page,1)
+  return result
+ },icon:()=>'',tabs:()=>'',round:()=>'',scrollTo(){},esc:s=>s})
+ ctx.window.afterVerification()
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.equal(view.items[0],item)
+ assert.equal(view.page,3)
+ result={items:[{...item,id:'24'}],more:false}
+ ctx.window.afterVerification()
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.equal(view.items[0].id,'24')
+ assert.equal(view.page,1)
+ console.log('Verification retry preserves list until success')
+}
+retryCheck().catch(e=>{console.error(e);process.exitCode=1})

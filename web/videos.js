@@ -36,7 +36,7 @@ window.afterVerification=()=>{
  clipOpen=false
  ++clipSequence
  if(view.filter===3){render();return}
- Object.assign(view,{items:[],page:0,y:0})
+ view.retryVideo=true
  render()
 }
 
@@ -81,16 +81,22 @@ function videoScreen(token){
  if(v.filter===3){videoShelf(token,v.q||'',grid,tail);return}
  function showMore(){
   tail.innerHTML=v.more?'<button class="more glass action">加载更多</button>':''
-  if(v.more)tail.firstChild.onclick=nextPage
+  if(v.more)tail.firstChild.onclick=()=>nextPage()
  }
- async function nextPage(){
+ async function nextPage(refresh=false){
   tail.innerHTML='<div class="center">正在加载…</div>'
   let codes='BRIDGE'
   try{
-   const result=await api('videos',{type:v.filter,q:v.q||'',page:v.page+1})
+   const result=await api('videos',{type:v.filter,q:v.q||'',page:refresh?1:v.page+1})
    if(token!==version)return
    codes=result?.error||'FORMAT'
    if(!Array.isArray(result?.items))throw Error()
+   if(refresh){
+    Object.assign(v,{items:[],page:0,y:0})
+    grid.innerHTML=''
+    scrollTo(0,0)
+   }
+   v.retryMore=false
    const ids=new Set(v.items.map(b=>b.id))
    const added=result.items.filter(b=>!ids.has(b.id))
    v.items.push(...added)
@@ -101,18 +107,24 @@ function videoScreen(token){
    if(!v.items.length)tail.innerHTML='<div class="center">没有找到相关视频</div>'
   }catch{
    if(token!==version)return
+   v.retryMore=!refresh&&v.items.length>0
+   if(v.items.length)toast(videoError(codes)+'，保留已加载的视频')
+   const tip=/VERIFY|HTTP_403/.test(codes)?'若开启 VPN 后一直验证，可关闭 VPN 后重试。等原站显示内容后再点「返回重试」。':'请检查网络后重试。'
    tail.innerHTML='<div class="center">'+esc(videoError(codes))+
     '<p class="muted" style="margin-top:8px">'+esc(codes)+'</p>'+
     '<div class="videoRetry"><button class="action glass">重新加载</button>'+
     '<a class="action hot" href="/verify/section-'+v.filter+'">检查原站</a></div>'+
-    '<p class="muted">如有验证，请完成后点返回。若仍显示 403，请检查当前网络。</p></div>'
-   tail.querySelector('button').onclick=nextPage
+    '<p class="muted">'+tip+'</p></div>'
+   tail.querySelector('button').onclick=()=>nextPage(refresh)
   }
  }
+ const retry=v.retryVideo
+ v.retryVideo=false
  if(v.items.length){
   grid.innerHTML=v.items.map(videoCard).join('')
   showMore()
   scrollTo(0,v.y)
+  if(retry)nextPage(!v.retryMore)
  }else nextPage()
 }
 
@@ -143,10 +155,26 @@ window.showClip=async key=>{
  try{
   const data=await api('video-detail',{id:key})
   if(seq!==clipSequence)return
-  if(data.error)throw Error()
+  if(data.error){
+   if(/VERIFY|HTTP_403/.test(data.error)){
+    box.textContent='原站未返回视频详情，暂时无法获取播放地址和推荐。请检查原站。'
+    return
+   }
+   throw Error()
+  }
   title.textContent=data.title||current?.name||fallback
   if(data.related?.length){
-   box.innerHTML='<h2>相关推荐</h2><div class="clips wide">'+data.related.map(videoCard).join('')+'</div>'
+   box.innerHTML='<h2>相关推荐</h2><div class="clips wide"></div><button class="action glass more">更多推荐</button>'
+   const grid=box.querySelector('.clips'),more=box.querySelector('button')
+   let shown=0
+   const append=()=>{
+    const batch=data.related.slice(shown,shown+6)
+    grid.insertAdjacentHTML('beforeend',batch.map(videoCard).join(''))
+    shown+=batch.length
+    more.hidden=shown>=data.related.length
+   }
+   more.onclick=append
+   append()
    box.addEventListener('error',e=>{if(e.target.tagName==='IMG')e.target.remove()},true)
   }
  }catch{

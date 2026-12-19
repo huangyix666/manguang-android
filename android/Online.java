@@ -7,16 +7,21 @@ import java.util.concurrent.Semaphore;
 
 final class Online {
     private static final Semaphore pages=new Semaphore(2,true);
-    static WebResourceResponse response(Uri url){
+    static WebResourceResponse response(Uri url, java.util.function.BiConsumer<String,org.json.JSONObject> onSources){
         try{
             String route=url.getPath().substring(5);
             String id=url.getQueryParameter("id");
             if(route.equals("videos")||route.equals("video-detail")){
                 try{
-                    if(route.equals("video-detail"))return send("application/json",Video.detail(id));
+                    if(route.equals("video-detail")){
+                        org.json.JSONObject detail=Video.detail(id);
+                        onSources.accept(id,(org.json.JSONObject)detail.remove("sources"));
+                        return send("application/json",detail.toString().getBytes("UTF-8"));
+                    }
                     return send("application/json",Video.list(Integer.parseInt(url.getQueryParameter("type")),
                         Integer.parseInt(url.getQueryParameter("page")),url.getQueryParameter("q")));
                 }catch(Exception | LinkageError e){
+                    if(route.equals("video-detail"))onSources.accept(id,null);
                     String codes=e instanceof Video.Failed?((Video.Failed)e).codes:Video.diagnosis(e);
                     byte[] data=new org.json.JSONObject().put("error",codes).toString().getBytes("UTF-8");
                     return send("application/json",data);
