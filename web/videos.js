@@ -1,5 +1,5 @@
 'use strict'
-const videoSections=['动画','COS 片','小电影','收藏']
+const videoSections=['动画','COS 片','小电影']
 const clipCache=new Map()
 const savedVideos=JSON.parse(localStorage.getItem('savedVideos')||'{}')
 const videoId=b=>b.type+':'+b.id
@@ -35,7 +35,7 @@ async function videoShelf(token,query,grid,tail){
 window.afterVerification=()=>{
  clipOpen=false
  ++clipSequence
- if(view.filter===3){render();return}
+ if(view.tab===3){render();return}
  view.retryVideo=true
  render()
 }
@@ -106,16 +106,18 @@ function bindVideoPull(area,busy,refresh){
 }
 function videoScreen(token){
  const v=view
- const title=videoSections[v.filter]
+ const favorites=v.tab===3
+ const title=favorites?'视频收藏':videoSections[v.filter]
  main.innerHTML='<section class="videoPull"><div class="pullStatus" role="status"><div class="glass">'+icon('refresh')+'<span></span></div></div>'+
- '<header><h1>'+icon('video')+'视频</h1></header>'+
- tabs(videoSections,v.filter,'section')+
+ (favorites?head(labels[v.tab])+tabs(shelfSections,v.filter):
+  '<header><h1>'+icon('video')+'视频</h1></header>'+tabs(videoSections,v.filter,'section'))+
  '<form class="glass videoSearch">'+icon('search')+'<input type="search" maxlength="100" placeholder="搜索'+title+'" value="'+esc(v.q)+'"><button class="action">搜索</button></form>'+
- '<h2>'+(v.q?'搜索结果 <button id="resetVideo">清除搜索</button>':v.filter===3?'我的视频收藏':title+'推荐')+'</h2>'+
+ '<h2>'+(v.q?'搜索结果 <button id="resetVideo">清除搜索</button>':favorites?'我的视频收藏':title+'推荐')+'</h2>'+
  '<div class="clips"></div><div id="videoTail"></div></section>'
  const input=main.querySelector('input')
  const reset=(filter,q='')=>{
-  view={...state(6),filter,q}
+  if(favorites)Object.assign(v,{q,y:0})
+  else view={...state(6),filter,q}
   render()
  }
  main.querySelector('form').onsubmit=e=>{e.preventDefault();reset(v.filter,input.value.trim())}
@@ -132,8 +134,8 @@ function videoScreen(token){
   try{await videoShelf(token,v.q||'',grid,tail)}
   finally{loading=false}
  }
- bindVideoPull(main.querySelector('.videoPull'),()=>loading,()=>v.filter===3?shelf():nextPage(true))
- if(v.filter===3){shelf();return}
+ bindVideoPull(main.querySelector('.videoPull'),()=>loading,()=>favorites?shelf():nextPage(true))
+ if(favorites){shelf();return}
  function showMore(){
   tail.innerHTML=v.more?'<button class="more glass action">加载更多</button>':''
   if(v.more)tail.firstChild.onclick=()=>nextPage()

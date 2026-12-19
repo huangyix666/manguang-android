@@ -17,6 +17,7 @@ const paths={
 const icon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[k]+'"/></svg>'
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const round=(k,label)=>'<button class="round glass" data-do="'+k+'" aria-label="'+label+'">'+icon(k)+'</button>'
+const shelfSections=['漫画收藏','阅读历史','视频收藏']
 const labels=['首页','分类','排行','书架']
 const tabIds=[0,1,6,2,3]
 nav.innerHTML=['home','grid','video','chart','shelf'].map((k,i)=>'<button data-tab="'+tabIds[i]+'">'+icon(k)+(tabIds[i]===6?'视频':labels[tabIds[i]])+'</button>').join('')
@@ -107,7 +108,7 @@ async function render(){
  nav.hidden=!tabIds.includes(v.tab)
  nav.style.setProperty('--i',tabIds.indexOf(v.tab))
  Array.from(nav.children).forEach((b,i)=>b.classList.toggle('active',tabIds[i]===v.tab))
- if(v.tab===6)return videoScreen(token)
+ if(v.tab===6||(v.tab===3&&v.filter===2))return videoScreen(token)
  if(v.tab===5)return detail(token)
  if(v.tab===4){
   main.innerHTML='<header>'+round('back','返回')+'<form class="glass">'+icon('search')+'<input type="search" placeholder="搜漫画、作者、标签或编号" maxlength="100" value="'+esc(v.q)+'"><button class="action">搜索</button></form></header><div id="results"></div>'
@@ -129,7 +130,7 @@ async function render(){
     categories=[{name:'全部',slug:'0'},...data.categories.filter(x=>x.slug&&x.name)]
    }catch{return version===token&&failure(main.querySelector('#results'),'分类加载失败')}
   }
-  const options=[['精选','最新','随机'],categories.map(c=>c.name),['日榜','周榜','月榜','总榜'],['我的收藏','阅读历史']]
+  const options=[['精选','最新','随机'],categories.map(c=>c.name),['日榜','周榜','月榜','总榜'],shelfSections]
   main.querySelector('#filters').innerHTML=tabs(options[v.tab],v.filter)+(v.tab===1?tabs(['最新','浏览','点赞','图片数'],v.order,'order'):'')
   main.querySelectorAll('.tabs .active').forEach(b=>b.parentElement.scrollLeft=b.offsetLeft-35)
  }
