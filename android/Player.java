@@ -249,6 +249,8 @@ final class Player {
     private void focusVideo(int id,int attempt){
         if(!wide || destroyed || failed || generation!=id)return;
         site.evaluateJavascript(filter,result->{
+            if(wide && !destroyed && "true".equals(result) && bar.getAlpha()<1)
+                site.evaluateJavascript("window.__mgControls && window.__mgControls(false)",null);
             if(wide && !destroyed && !"true".equals(result) && attempt<15)
                 site.postDelayed(()->focusVideo(id,attempt+1),400);
         });
@@ -257,6 +259,8 @@ final class Player {
     private void showWideBar(){
         bar.removeCallbacks(hideBar);
         bar.animate().cancel();
+        if(wide && !destroyed && bar.getAlpha()<1)
+            site.evaluateJavascript("window.__mgControls && window.__mgControls(true)",null);
         bar.setAlpha(1);
         bar.setVisibility(View.VISIBLE);
     }
@@ -270,6 +274,7 @@ final class Player {
         if(!wide || destroyed || fullscreen!=null || failed)return;
         activity.getWindow().getDecorView().setSystemUiVisibility(portraitUi | View.SYSTEM_UI_FLAG_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        site.evaluateJavascript("window.__mgControls && window.__mgControls(false)",null);
         bar.animate().alpha(0).setDuration(200).withEndAction(()->bar.setVisibility(View.INVISIBLE)).start();
     }
 

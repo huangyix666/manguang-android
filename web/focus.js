@@ -10,6 +10,8 @@
   if(!originals.has(el))originals.set(el,el.getAttribute('style'))
   el.style.setProperty(name,value,'important')
  }
+ let visible=true
+ window.__mgControls=show=>{visible=show;v.controls=show}
  const apply=()=>{
   for(let node=v;node&&node!==document.documentElement;node=node.parentElement){
    for(const sibling of node.parentElement.children){
@@ -27,7 +29,7 @@
   for(const [k,x] of Object.entries({position:'fixed',left:'0',top:'0',width:'100vw',height:'100vh',
    'max-width':'none','max-height':'none','z-index':'2147483647',display:'block',visibility:'visible',
    opacity:'1','object-fit':'contain','pointer-events':'auto',background:'#000'}))fit(v,k,x)
-  v.controls=true
+  v.controls=visible
   v.setAttribute('playsinline','')
  }
  apply()
@@ -41,6 +43,7 @@
   }
   v.controls=controls
   if(!inline)v.removeAttribute('playsinline')
+  delete window.__mgControls
   delete window.__mgExitWide
  }
  return true
