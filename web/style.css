@@ -79,3 +79,11 @@ input{background:none;min-width:0;flex:1;height:50px;outline:none}
 #starVideo.marked svg{fill:currentColor}
 .removeClip{color:var(--muted);font-size:13px;min-height:44px}
 .verifyLink{font-size:13px;color:var(--muted);text-decoration:none;display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
+.videoPull{min-height:calc(100vh - 125px);overflow-anchor:none}
+.pullStatus{height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;transition:height .24s ease-out;pointer-events:none}
+.pullStatus .glass{display:flex;align-items:center;gap:7px;border-radius:22px;padding:7px 14px;font-size:13px;color:#f7e8e6}
+.pullStatus svg{width:17px;height:17px;color:var(--accent);transform:rotate(var(--turn,0deg))}
+.pullStatus.dragging{transition:none}
+.pullStatus.refreshing svg{animation:videoSpin .75s linear infinite}
+@keyframes videoSpin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.pullStatus{transition:none}.pullStatus.refreshing svg{animation:none}}

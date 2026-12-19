@@ -58,14 +58,61 @@ function videoError(codes){
  if(first==='EXPIRED')return '链接已过期，请刷新列表'
  return labels[first]||(first.startsWith('HTTP_3')?'站点要求跳转':'站点响应异常')
 }
+function bindVideoPull(area,busy,refresh){
+ const bar=area.querySelector('.pullStatus'),label=bar.querySelector('span')
+ let start=null,drag=false,ready=false,running=false
+ function reset(){
+  start=null
+  drag=ready=false
+  bar.classList.remove('dragging','refreshing')
+  bar.style.height='0px'
+  label.textContent=''
+ }
+ area.addEventListener('touchstart',e=>{
+  if(running)return
+  if(e.touches.length!==1||busy()||scrollY>0||e.target.closest('input,textarea')){reset();return}
+  start=e.touches[0]
+ },{passive:true})
+ area.addEventListener('touchmove',e=>{
+  if(!start)return
+  if(e.touches.length!==1||scrollY>0||!e.cancelable){reset();return}
+  const dx=e.touches[0].clientX-start.clientX,dy=e.touches[0].clientY-start.clientY
+  if(!drag){
+   if(Math.max(Math.abs(dx),Math.abs(dy))<7)return
+   if(dy<=Math.abs(dx)){reset();return}
+   drag=true
+   bar.classList.add('dragging')
+  }
+  e.preventDefault()
+  const distance=Math.min(86,Math.max(0,dy)*0.55)
+  ready=distance>=50
+  bar.style.height=distance+'px'
+  bar.style.setProperty('--turn',distance*4+'deg')
+  label.textContent=ready?'松开刷新':'下拉刷新'
+ },{passive:false})
+ area.addEventListener('touchcancel',()=>{if(!running)reset()})
+ area.addEventListener('touchend',async()=>{
+  if(!start)return
+  if(!ready||busy()){reset();return}
+  start=null
+  running=true
+  bar.classList.remove('dragging')
+  bar.classList.add('refreshing')
+  bar.style.height='52px'
+  label.textContent='正在刷新…'
+  try{await Promise.all([refresh(),new Promise(resolve=>setTimeout(resolve,420))])}
+  finally{running=false;reset()}
+ })
+}
 function videoScreen(token){
  const v=view
  const title=videoSections[v.filter]
- main.innerHTML='<header><h1>'+icon('video')+'视频</h1><a class="verifyLink" href="/verify/section-'+(v.filter===3?0:v.filter)+'">检查原站</a>'+round('refresh','刷新视频')+'</header>'+
+ main.innerHTML='<section class="videoPull"><div class="pullStatus" role="status"><div class="glass">'+icon('refresh')+'<span></span></div></div>'+
+ '<header><h1>'+icon('video')+'视频</h1></header>'+
  tabs(videoSections,v.filter,'section')+
  '<form class="glass videoSearch">'+icon('search')+'<input type="search" maxlength="100" placeholder="搜索'+title+'" value="'+esc(v.q)+'"><button class="action">搜索</button></form>'+
  '<h2>'+(v.q?'搜索结果 <button id="resetVideo">清除搜索</button>':v.filter===3?'我的视频收藏':title+'推荐')+'</h2>'+
- '<div class="clips"></div><div id="videoTail"></div>'
+ '<div class="clips"></div><div id="videoTail"></div></section>'
  const input=main.querySelector('input')
  const reset=(filter,q='')=>{
   view={...state(6),filter,q}
@@ -78,12 +125,22 @@ function videoScreen(token){
  const grid=main.querySelector('.clips'),tail=main.querySelector('#videoTail')
  grid.classList.toggle('wide',v.filter===1)
  grid.addEventListener('error',e=>{if(e.target.tagName==='IMG')e.target.remove()},true)
- if(v.filter===3){videoShelf(token,v.q||'',grid,tail);return}
+ let loading=false
+ async function shelf(){
+  loading=true
+  grid.innerHTML=tail.innerHTML=''
+  try{await videoShelf(token,v.q||'',grid,tail)}
+  finally{loading=false}
+ }
+ bindVideoPull(main.querySelector('.videoPull'),()=>loading,()=>v.filter===3?shelf():nextPage(true))
+ if(v.filter===3){shelf();return}
  function showMore(){
   tail.innerHTML=v.more?'<button class="more glass action">加载更多</button>':''
   if(v.more)tail.firstChild.onclick=()=>nextPage()
  }
  async function nextPage(refresh=false){
+  if(loading)return
+  loading=true
   tail.innerHTML='<div class="center">正在加载…</div>'
   let codes='BRIDGE'
   try{
@@ -116,7 +173,7 @@ function videoScreen(token){
     '<a class="action hot" href="/verify/section-'+v.filter+'">检查原站</a></div>'+
     '<p class="muted">'+tip+'</p></div>'
    tail.querySelector('button').onclick=()=>nextPage(refresh)
-  }
+  }finally{loading=false}
  }
  const retry=v.retryVideo
  v.retryVideo=false
