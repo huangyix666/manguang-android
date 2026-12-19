@@ -16,6 +16,8 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Video.configurePreferences(getSharedPreferences("video-site", MODE_PRIVATE));
+        CookieManager.getInstance().setAcceptCookie(true);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(0xff101116);
         if (Build.VERSION.SDK_INT >= 30) {
@@ -45,9 +47,14 @@ public final class MainActivity extends Activity {
                 String url = req.getUrl().toString();
                 String prefix = ORIGIN + "/play/";
                 String verifyPrefix = ORIGIN + "/verify/";
-                if (req.isForMainFrame() && req.hasGesture() && (url.startsWith(prefix) || url.startsWith(verifyPrefix))) {
+                String preflightPrefix = ORIGIN + "/preflight/";
+                boolean sectionCheck = player==null && (url.startsWith(verifyPrefix)||url.startsWith(preflightPrefix))
+                        && url.substring(url.lastIndexOf('/')+1).matches("section-[0-2]");
+                if (req.isForMainFrame() && (req.hasGesture() || sectionCheck)
+                        && (url.startsWith(prefix) || url.startsWith(verifyPrefix) || url.startsWith(preflightPrefix))) {
                     String key = req.getUrl().getLastPathSegment();
-                    boolean verify = url.startsWith(verifyPrefix);
+                    boolean silentVerify = url.startsWith(preflightPrefix);
+                    boolean verify = silentVerify || url.startsWith(verifyPrefix);
                     String target = key == null ? null : Video.resolve(key);
                     boolean validKey = key!=null && ((verify && key.matches("section-[0-2]")) || key.matches("[0-9a-f-]{36}"));
                     if (!validKey || !VideoSite.trusted(target)) {
@@ -56,7 +63,7 @@ public final class MainActivity extends Activity {
                     } else {
                         if (player != null) player.destroy();
                         web.setVisibility(android.view.View.INVISIBLE);
-                        player = new Player(MainActivity.this, root, web, key, target, MainActivity.this::closePlayer, verify);
+                        player = new Player(MainActivity.this, root, web, key, target, MainActivity.this::closePlayer, verify, silentVerify);
                     }
                 }
                 return !url.equals(ORIGIN + "/index.html");
@@ -111,6 +118,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() {
         if (player != null) player.pause();
+        CookieManager.getInstance().flush();
         super.onPause();
     }
 

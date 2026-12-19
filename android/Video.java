@@ -19,6 +19,7 @@ final class Video {
     private static final CookieManager session=new CookieManager(null,CookiePolicy.ACCEPT_ORIGINAL_SERVER);
     static volatile Function<String,String> browserCookies=address->null;
     static volatile String browserAgent=USER_AGENT;
+    private static volatile android.content.SharedPreferences sitePreferences;
     private static final Map<String,String[]> entries=Collections.synchronizedMap(
         new LinkedHashMap<String,String[]>(1024,.75f,true){
             protected boolean removeEldestEntry(Map.Entry<String,String[]> e){return size()>2400;}
@@ -30,6 +31,17 @@ final class Video {
         }
         String[] item=entries.get(key);
         return item==null?null:item[0];
+    }
+    static void configurePreferences(android.content.SharedPreferences preferences){
+        sitePreferences=preferences;
+        int saved=preferences==null?0:preferences.getInt("preferred-site",0);
+        preferred=saved>=0&&saved<HOSTS.length?saved:0;
+    }
+    private static void setPreferred(int index){
+        if(index<0||index>=HOSTS.length)return;
+        preferred=index;
+        android.content.SharedPreferences preferences=sitePreferences;
+        if(preferences!=null)preferences.edit().putInt("preferred-site",index).apply();
     }
     static byte[] thumb(String key)throws Exception{
         String[] item=entries.get(key);
@@ -59,7 +71,7 @@ final class Video {
             URL url=new URL(address);
             if(VideoSite.trusted(address)){
                 int index=VideoSite.index(url.getHost());
-                if(index>=0)preferred=index;
+                if(index>=0)setPreferred(index);
             }
         }catch(Exception ignored){}
     }
@@ -180,13 +192,13 @@ final class Video {
                 if(result.getJSONArray("items").length()==0 &&
                   (query.isEmpty()||doc.select("form[action=/search/"+TYPES[type]+"]").isEmpty()))
                     throw new IOException("No list");
-                preferred=VideoSite.index(fetched.url.getHost());
+                setPreferred(VideoSite.index(fetched.url.getHost()));
                 return result.toString().getBytes(UTF_8);
             }catch(Exception e){
                 String code=diagnosis(e);
                 failures.add((index+1)+":"+code);
                 if("VERIFY".equals(code))break;
-                if("HTTP_403".equals(code)){preferred=index;break;}
+                if("HTTP_403".equals(code)){setPreferred(index);break;}
             }
         }
         throw new Failed(failures.toString());

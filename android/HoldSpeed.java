@@ -14,7 +14,8 @@ final class HoldSpeed extends FrameLayout {
     private final TextView hint;
     private final float slop;
     private float x,y;
-    private boolean pending, holding;
+    private boolean pending, holding, seeking;
+    private boolean gesturesEnabled=true;
     private int serial;
     private final Runnable timer=this::activate;
 
@@ -33,21 +34,32 @@ final class HoldSpeed extends FrameLayout {
         addView(hint,params);
     }
 
-    private void activate() {
-        if(!pending || !isShown() || site.getAlpha()==0)return;
+    void setGesturesEnabled(boolean enabled){
+        if(!enabled)stop();
+        gesturesEnabled=enabled;
+    }
+
+    private void claimGesture(){
+        removeCallbacks(timer);
         pending=false;
-        holding=true;
-        int token=++serial;
         // Cancel the pending tap so a release does not pause playback.
         long now=android.os.SystemClock.uptimeMillis();
         MotionEvent cancel=MotionEvent.obtain(now,now,MotionEvent.ACTION_CANCEL,x,y,0);
         super.dispatchTouchEvent(cancel);
         cancel.recycle();
+    }
+
+    private void activate() {
+        if(!pending || !isShown() || site.getAlpha()==0)return;
+        claimGesture();
+        holding=true;
+        int token=++serial;
         site.evaluateJavascript("(()=>{const v=document.querySelector('video#vplayer_html5_api,video#vplayer,#vplayer video,video[data-mg-ready]');"+
                 "if(!v||v.paused||v.ended)return false;"+
                 "const rate=v.playbackRate;window.__mgRestoreRate=()=>{v.playbackRate=rate};"+
                 "v.playbackRate=2;return true})()",result->{
             if(holding && serial==token && "true".equals(result)){
+                hint.setText("  2×  快进中  ");
                 hint.bringToFront();
                 hint.setVisibility(View.VISIBLE);
             }
@@ -57,18 +69,32 @@ final class HoldSpeed extends FrameLayout {
     void stop(){
         removeCallbacks(timer);
         pending=false;
+        seeking=false;
+        hint.setVisibility(View.GONE);
         if(!holding)return;
         serial++;
         holding=false;
-        hint.setVisibility(View.GONE);
         site.evaluateJavascript("if(typeof window.__mgRestoreRate==='function'){window.__mgRestoreRate();delete window.__mgRestoreRate}",null);
     }
 
+    private int seconds(float dx){
+        return Math.round(90f*dx/Math.max(1,getWidth()));
+    }
+
+    private void seek(int delta){
+        if(delta==0)return;
+        site.evaluateJavascript("((delta)=>{const v=document.querySelector('video#vplayer_html5_api,video#vplayer,#vplayer video,video[data-mg-ready]');"+
+                "if(!v||!Number.isFinite(v.duration)||v.duration<=0)return;"+
+                "v.currentTime=Math.max(0,Math.min(v.duration,v.currentTime+delta))})("+delta+")",null);
+    }
+
     @Override public boolean dispatchTouchEvent(MotionEvent e){
-        boolean consumed=holding;
+        if(!gesturesEnabled)return super.dispatchTouchEvent(e);
+        boolean consumed=holding||seeking;
         switch(e.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
                 stop();
+                consumed=false;
                 x=e.getX(); y=e.getY();
                 float controls=64*getResources().getDisplayMetrics().density;
                 if(site.getAlpha()>0&&y<getHeight()-controls){
@@ -77,12 +103,32 @@ final class HoldSpeed extends FrameLayout {
                 }
                 break;
             case MotionEvent.ACTION_MOVE:
-                if(Math.abs(e.getX()-x)>slop||Math.abs(e.getY()-y)>slop||
-                   e.getX()<0||e.getX()>=getWidth()||e.getY()<0||e.getY()>=getHeight())stop();
+                float dx=e.getX()-x,dy=e.getY()-y;
+                if(e.getY()<0||e.getY()>=getHeight()||e.getPointerCount()!=1){
+                    stop();
+                    break;
+                }
+                if(pending && Math.max(Math.abs(dx),Math.abs(dy))>slop){
+                    if(Math.abs(dx)<=Math.abs(dy)*1.4f){
+                        stop();
+                        break;
+                    }
+                    claimGesture();
+                    consumed=seeking=true;
+                    hint.bringToFront();
+                    hint.setVisibility(View.VISIBLE);
+                }
+                if(seeking){
+                    int offset=seconds(dx);
+                    hint.setText(offset==0?"取消跳转":(offset>0?"快进 ":"后退 ")+Math.abs(offset)+" 秒");
+                }
+                break;
+            case MotionEvent.ACTION_UP:
+                if(seeking)seek(seconds(e.getX()-x));
+                stop();
                 break;
             case MotionEvent.ACTION_POINTER_DOWN:
             case MotionEvent.ACTION_OUTSIDE:
-            case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 stop();
                 break;

@@ -33,6 +33,7 @@ async function videoShelf(token,query,grid,tail){
  scrollTo(0,view.y)
 }
 window.afterVerification=()=>{
+ view.verificationTried=true
  if(view.tab===3){render();return}
  view.retryVideo=true
  render()
@@ -56,7 +57,7 @@ function videoError(codes){
  if(first==='EXPIRED')return '链接已过期，请刷新列表'
  return labels[first]||(first.startsWith('HTTP_3')?'站点要求跳转':'站点响应异常')
 }
-function bindVideoPull(area,busy,refresh){
+function bindPullRefresh(area,busy,refresh){
  const bar=area.querySelector('.pullStatus'),label=bar.querySelector('span')
  let start=null,drag=false,ready=false,running=false
  function reset(){
@@ -125,22 +126,34 @@ function videoScreen(token){
  const grid=main.querySelector('.clips'),tail=main.querySelector('#videoTail')
  grid.classList.toggle('wide',v.filter===1)
  grid.addEventListener('error',e=>{if(e.target.tagName==='IMG')e.target.remove()},true)
- let loading=false
+ let loading=false,loadObserver=null
  async function shelf(){
   loading=true
   grid.innerHTML=tail.innerHTML=''
   try{await videoShelf(token,v.q||'',grid,tail)}
   finally{loading=false}
  }
- bindVideoPull(main.querySelector('.videoPull'),()=>loading,()=>favorites?shelf():nextPage(true))
+ bindPullRefresh(main.querySelector('.videoPull'),()=>loading,()=>favorites?shelf():nextPage(true))
  if(favorites){shelf();return}
  function showMore(){
+  if(loadObserver)loadObserver.disconnect()
   tail.innerHTML=v.more?'<button class="more glass action">加载更多</button>':''
-  if(v.more)tail.firstChild.onclick=()=>nextPage()
+  if(!v.more)return
+  tail.firstChild.onclick=()=>nextPage()
+  if(typeof IntersectionObserver==='function'){
+   loadObserver=new IntersectionObserver(entries=>{
+    if(entries.some(entry=>entry.isIntersecting)&&!loading){
+     loadObserver.disconnect()
+     nextPage()
+    }
+   },{rootMargin:'320px 0px'})
+   loadObserver.observe(tail)
+  }
  }
  async function nextPage(refresh=false){
   if(loading)return
   loading=true
+  if(loadObserver)loadObserver.disconnect()
   tail.innerHTML='<div class="center">正在加载…</div>'
   let codes='BRIDGE'
   try{
@@ -153,6 +166,7 @@ function videoScreen(token){
     grid.innerHTML=''
     scrollTo(0,0)
    }
+   v.verificationTried=false
    v.retryMore=false
    const ids=new Set(v.items.map(b=>b.id))
    const added=result.items.filter(b=>!ids.has(b.id))
@@ -166,13 +180,17 @@ function videoScreen(token){
    if(token!==version)return
    v.retryMore=!refresh&&v.items.length>0
    if(v.items.length)toast(videoError(codes)+'，保留已加载的视频')
-   const tip=/VERIFY|HTTP_403/.test(codes)?'若开启 VPN 后一直验证，可关闭 VPN 后重试。等原站显示内容后再点「返回重试」。':'请检查网络后重试。'
+   const tip=/VERIFY|HTTP_403/.test(codes)?'若开启 VPN 后一直验证，可关闭 VPN 后重试。验证通过后会自动返回。':'请检查网络后重试。'
    tail.innerHTML='<div class="center">'+esc(videoError(codes))+
     '<p class="muted" style="margin-top:8px">'+esc(codes)+'</p>'+
     '<div class="videoRetry"><button class="action glass">重新加载</button>'+
     '<a class="action hot" href="/verify/section-'+v.filter+'">检查原站</a></div>'+
     '<p class="muted">'+tip+'</p></div>'
    tail.querySelector('button').onclick=()=>nextPage(refresh)
+   if(!v.verificationTried && /VERIFY|HTTP_403/.test(codes)){
+    v.verificationTried=true
+    location.assign('/preflight/section-'+v.filter)
+   }
   }finally{loading=false}
  }
  const retry=v.retryVideo
@@ -191,9 +209,34 @@ window.playerFavorite=(key,change)=>{
  if(change)toggleVideo(item)
  return !!savedVideos[videoId(item)]
 }
-window.hideClip=()=>{
- if(view.tab===3){
-  view.y=scrollY
-  render()
+let playingKey=null
+window.showClip=async(key,rows)=>{
+ if(!playingKey)view.y=scrollY
+ playingKey=key
+ const token=++version
+ nav.hidden=true
+ const item=clipCache.get(key)
+ main.innerHTML='<div class="clipHeading"><h2></h2></div><p class="muted">长按 2 倍速 · 左滑后退 · 右滑前进</p><h2>相关推荐</h2><div class="clips wide"></div>'
+ main.querySelector('h2').textContent=item?.name||'视频'
+ scrollTo(0,0)
+ const grid=main.querySelector('.clips')
+ grid.addEventListener('error',e=>{if(e.target.tagName==='IMG')e.target.remove()},true)
+ const seen=new Set([videoId(item||{})])
+ for(let i=0;i<rows.length;i+=6){
+  const group=rows.slice(i,i+6).filter(b=>{
+   const id=videoId(b)
+   if(!item||item.type!==b.type||seen.has(id))return false
+   seen.add(id)
+   return true
+  })
+  const results=await Promise.all(group.map(b=>api('video-open',b).catch(()=>null)))
+  if(version!==token)return
+  grid.insertAdjacentHTML('beforeend',results.filter(b=>b?.key).map(videoCard).join(''))
  }
+ if(!grid.childElementCount)grid.innerHTML='<p class="muted">原站暂无相关推荐</p>'
+}
+window.hideClip=()=>{
+ if(!playingKey)return
+ playingKey=null
+ render()
 }

@@ -24,7 +24,13 @@ nav.innerHTML=['home','grid','video','chart','shelf'].map((k,i)=>'<button data-t
 const tabs=(arr,index,key='filter')=>'<div class="tabs">'+arr.map((t,i)=>'<button data-'+key+'="'+i+'" class="'+(i===index?'active':'')+'">'+esc(t)+'</button>').join('')+'</div>'
 const load=k=>JSON.parse(localStorage.getItem(k)||'{}')
 const saved=load('saved'),recent=load('recent')
-let timer
+let timer,listLoading=false,lastNavTab=-1,lastNavAt=0
+function isNavDoubleTap(tab,now=performance.now()){
+ const matched=lastNavTab===tab&&now-lastNavAt<=420
+ lastNavTab=matched?-1:tab
+ lastNavAt=now
+ return matched
+}
 function toast(text){
  const t=document.querySelector('#toast');t.textContent=text
  clearTimeout(timer);timer=setTimeout(()=>t.textContent='',1800)
@@ -42,6 +48,7 @@ function move(next,push=true){
  view=next;render()
 }
 window.goBack=()=>{
+ if(window.readerBack?.())return true
  if(window.closeReader())return true
  if(stack.length)move(stack.pop(),false)
  else if(view.tab!==0)move(roots[0],false)
@@ -80,10 +87,11 @@ function moreButton(){
  const tail=document.querySelector('#tail')
  if(tail)tail.innerHTML=view.more?'<button class="more glass action" data-do="more">加载更多</button>':''
 }
-async function fetchList(token){
- const v=view,p=v.page+1
+async function fetchList(token,refresh=false){
+ const v=view,p=refresh?1:v.page+1
+ listLoading=true
  const el=main.querySelector(p===1?'#results':'#tail')
- el.innerHTML='<div class="center">正在加载…</div>'
+ if(!refresh)el.innerHTML='<div class="center">正在加载…</div>'
  try{
   let data
   if(v.tab===0&&v.filter===1)data=await api('latest',{page:p-1})
@@ -94,13 +102,17 @@ async function fetchList(token){
   if(data.redirect_aid){move({...state(5),id:String(data.redirect_aid)},false);return}
   const rows=Array.isArray(data)?data:data.content
   if(!Array.isArray(rows))throw Error()
+  if(refresh){v.items=[];v.page=0;v.y=0;scrollTo(0,0)}
   const ids=new Set(v.items.map(x=>String(x.id)))
   const fresh=rows.filter(b=>b&&/^\d+$/.test(b.id)&&!ids.has(String(b.id))&&ids.add(String(b.id)))
   v.items.push(...fresh);v.total=data.total;v.page=p
   v.more=!!fresh.length&&!(v.tab===0&&v.filter===2)&&(data.total?v.items.length<Number(data.total):rows.length>=80)
   if(p===1)listing()
   else{main.querySelector('.grid').insertAdjacentHTML('beforeend',fresh.map(card).join(''));moreButton()}
- }catch{if(token===version)failure(el)}
+ }catch{if(token===version){
+  if(refresh){toast('刷新失败，保留当前列表');listing();scrollTo(0,v.y)}
+  else failure(el)
+ }}finally{listLoading=false}
 }
 async function render(){
  const token=++version,v=view
@@ -122,7 +134,7 @@ async function render(){
    return
   }
  }else{
-  main.innerHTML=head(v.tab===0?'漫光':labels[v.tab])+'<div id="filters"></div><div id="results"></div>'
+  main.innerHTML='<div class="pullStatus" role="status"><div class="glass">'+icon('refresh')+'<span></span></div></div>'+head(v.tab===0?'漫光':labels[v.tab])+'<div id="filters"></div><div id="results"></div>'
   if(v.tab===1&&!categories.length){
    try{
     const data=await api('categories')
@@ -133,6 +145,7 @@ async function render(){
   const options=[['精选','最新','随机'],categories.map(c=>c.name),['日榜','周榜','月榜','总榜'],shelfSections]
   main.querySelector('#filters').innerHTML=tabs(options[v.tab],v.filter)+(v.tab===1?tabs(['最新','浏览','点赞','图片数'],v.order,'order'):'')
   main.querySelectorAll('.tabs .active').forEach(b=>b.parentElement.scrollLeft=b.offsetLeft-35)
+  bindPullRefresh(main,()=>listLoading,()=>fetchList(token,true))
  }
  if(v.tab===3||v.page){listing();scrollTo(0,v.y)}
  else await fetchList(token)
@@ -174,11 +187,21 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('button')
  if(!b)return
  const d=b.dataset
- if(d.tab!=null){stack=[];move(+d.tab===6?state(6):roots[+d.tab],false);return}
+ if(d.tab==null)lastNavTab=-1
+ if(d.tab!=null){
+  const tab=+d.tab
+  if(isNavDoubleTap(tab)){
+   view.y=0
+   scrollTo({top:0,behavior:'smooth'})
+   return
+  }
+  stack=[];move(tab===6?state(6):roots[tab],false);return
+ }
  if(d.id)return move({...state(5),id:d.id})
  if(d.tag)return move({...state(4),q:d.tag},view.tab!==4)
  if(d.read!=null)return read(+d.read)
- if(d.filter!=null||d.order!=null||d.do==='refresh'){
+ if(d.do==='refresh')return fetchList(version,true)
+ if(d.filter!=null||d.order!=null){
   Object.assign(view,{items:[],page:0,y:0,data:null,order:+(d.order??view.order),filter:+(d.filter??view.filter)})
   return render()
  }
